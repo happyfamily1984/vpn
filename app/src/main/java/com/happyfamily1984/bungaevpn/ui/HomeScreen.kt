@@ -86,7 +86,7 @@ fun HomeScreen(
                 connected = state is VpnState.Connected,
                 connecting = state is VpnState.Connecting || state is VpnState.Checking,
                 onClick = onPower,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1.08f).padding(vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 4.dp),
             )
 
             when (state) {
@@ -98,7 +98,7 @@ fun HomeScreen(
                 VpnState.Disconnected -> Text("버튼을 눌러 가장 빠른 서버에 연결합니다", color = C.Muted, fontSize = 15.sp)
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(16.dp))
 
             if (state is VpnState.Connected) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -129,7 +129,7 @@ fun HomeScreen(
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Muted)
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 }

@@ -82,6 +82,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenApps: () -> Unit
         Group {
             LinkRow("개인정보처리방침", null, onClick = onOpenPrivacy)
             Divider()
+            if (com.happyfamily1984.bungaevpn.ads.Ads.privacyOptionsRequired()) {
+                LinkRow("광고 개인정보 설정", "맞춤 광고 동의 변경") {
+                    (ctx as? android.app.Activity)?.let { com.happyfamily1984.bungaevpn.ads.Ads.showPrivacyOptions(it) }
+                }
+                Divider()
+            }
             LinkRow("진단 기록", "연결 문제가 있을 때 원인 확인", onClick = onOpenDiag)
             Divider()
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
@@ -228,12 +234,14 @@ fun PrivacyScreen(onBack: () -> Unit) {
 }
 
 val PRIVACY_SECTIONS = listOf(
-    "1. 수집하는 정보" to "번개 VPN은 이름, 이메일, 전화번호, 위치 등 개인을 식별할 수 있는 정보를 수집하지 않습니다. 회원가입이 없으며, 개발자 서버로 전송되는 데이터도 없습니다. 연결 설정(선택한 위치, 프로토콜, 앱별 제외 목록)은 기기 안에만 저장됩니다.",
-    "2. VPN 서버와 트래픽" to "이 앱은 일본 쓰쿠바 대학의 학술 실험인 VPN Gate(www.vpngate.net)가 공개하는 자원봉사 서버 목록을 받아 OpenVPN으로 연결합니다. 연결 중에는 인터넷 트래픽이 선택한 서버를 거칩니다. 각 서버 운영자와 VPN Gate는 남용 방지를 위해 접속 기록(접속 시각, 접속 IP 등)을 일정 기간 보관할 수 있으며, 이는 VPN Gate의 정책을 따릅니다. 개발자는 이 기록에 접근하지 않습니다.",
-    "3. 권한" to "VPN 연결(VpnService), 인터넷, 연결 상태 알림 권한을 사용합니다. 앱별 제외 기능을 위해 기기에 설치된 실행 가능한 앱 목록을 기기 안에서만 조회합니다.",
-    "4. 제3자 제공" to "개발자는 어떤 정보도 제3자에게 제공하거나 판매하지 않습니다. 광고 및 분석 도구를 사용하지 않습니다.",
-    "5. 주의 사항" to "공개 자원봉사 서버는 상업용 VPN만큼의 보안·안정성을 보장하지 않습니다. 금융 거래 등 민감한 용도에는 사용하지 마세요. 불법적인 목적으로 사용해서는 안 됩니다.",
-    "6. 문의" to "happyfamily1984.3@gmail.com",
+    "1. 수집하는 정보" to "번개 VPN은 이름, 이메일, 전화번호 등 개인을 식별할 수 있는 정보를 수집하지 않으며 회원가입이 없습니다. 연결 설정(선택한 위치, 프로토콜, 앱별 제외 목록)은 기기 안에만 저장됩니다.",
+    "2. VPN 서버와 트래픽" to "이 앱은 일본 쓰쿠바 대학의 학술 실험인 VPN Gate(www.vpngate.net)가 공개하는 자원봉사 서버 목록을 받아 OpenVPN으로 연결합니다. 연결 중에는 인터넷 트래픽이 선택한 서버를 거칩니다. 각 서버 운영자와 VPN Gate는 남용 방지를 위해 접속 기록(접속 시각, 접속 IP 등)을 일정 기간 보관할 수 있으며, 이는 VPN Gate의 정책을 따릅니다. 개발자는 이 기록에 접근하지 않으며, VPN을 통과하는 트래픽 내용을 수집하지 않습니다.",
+    "3. 광고" to "무료 제공을 위해 Google AdMob 배너 광고를 표시합니다. AdMob은 광고 제공과 측정을 위해 광고 ID, 기기 정보, 대략적인 위치(IP 기반) 등을 수집할 수 있습니다. 유럽 등 동의가 필요한 지역에서는 광고 개인정보 동의를 먼저 받습니다. 휴대폰 설정에서 광고 ID를 재설정하거나 맞춤 광고를 끌 수 있습니다. 자세한 내용은 Google 개인정보처리방침(policies.google.com/privacy)을 따릅니다.",
+    "4. 출시 알림과 이용 통계" to "'번개 전용 서버' 출시 알림을 신청하면 알림 발송을 위해 Firebase Cloud Messaging 알림 토큰이 사용되고, 신청 수 집계를 위해 Firebase Analytics에 익명 이용 통계가 전송될 수 있습니다. 알림은 위치 선택 화면에서 언제든 취소할 수 있습니다.",
+    "5. 권한" to "VPN 연결(VpnService), 인터넷, 알림, 연결 유지 작업 예약 권한을 사용합니다. 앱별 제외 기능을 위해 기기에 설치된 실행 가능한 앱 목록을 기기 안에서만 조회합니다.",
+    "6. 제3자 제공" to "개발자는 수집한 정보를 판매하지 않습니다. 위 3·4항의 Google 서비스(AdMob, Firebase) 외의 제3자에게 정보를 제공하지 않습니다.",
+    "7. 주의 사항" to "공개 자원봉사 서버는 상업용 VPN만큼의 보안·안정성을 보장하지 않습니다. 금융 거래 등 민감한 용도에는 사용하지 마세요. 불법적인 목적으로 사용해서는 안 됩니다.",
+    "8. 문의" to "happyfamily1984.3@gmail.com",
 )
 
 @Composable

@@ -26,6 +26,18 @@
         tools:replace="android:name,android:icon,android:roundIcon,android:label,android:theme,android:allowBackup"
         tools:remove="android:appCategory">
 
+        <!-- AdMob 앱 ID (빌드 설정에서 주입, 기본값은 구글 테스트 ID) -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
+        <!-- 출시 알림(FCM) 기본 아이콘·채널 -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_bolt" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="bungae_news" />
+
         <activity
             android:name=".activities.MainActivity"
             android:exported="true"

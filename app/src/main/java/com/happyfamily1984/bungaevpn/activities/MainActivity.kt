@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.AlertDialog
@@ -33,7 +34,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.happyfamily1984.bungaevpn.ads.Ads
+import com.happyfamily1984.bungaevpn.ads.BannerAd
+import com.happyfamily1984.bungaevpn.data.PremiumInterest
 import com.happyfamily1984.bungaevpn.ui.AppExclusionScreen
+import com.happyfamily1984.bungaevpn.ui.PremiumDialog
 import com.happyfamily1984.bungaevpn.ui.BungaeTheme
 import com.happyfamily1984.bungaevpn.ui.C
 import com.happyfamily1984.bungaevpn.ui.DiagnosticsScreen
@@ -61,16 +66,23 @@ class MainActivity : ComponentActivity() {
         requestVpnThenConnect()
     }
 
+    /** 출시 알림 신청 시 알림 권한 요청 (결과와 관계없이 신청은 기록) */
+    private val newsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val firstLaunch = savedInstanceState == null
+        // 첫 실행 안내에 동의한 뒤에만 광고를 시작
+        if (vm.prefs.consentAccepted) Ads.init(this)
 
         setContent {
             BungaeTheme {
                 val stack = remember { mutableStateListOf(Screen.Home) }
                 var showExit by remember { mutableStateOf(false) }
                 var showConsent by remember { mutableStateOf(!vm.prefs.consentAccepted) }
+                var showPremium by remember { mutableStateOf(false) }
+                var premiumSignedUp by remember { mutableStateOf(PremiumInterest.isSignedUp(this@MainActivity)) }
                 val state by vm.vpnState.collectAsState()
                 val traffic by vm.traffic.collectAsState()
 
@@ -89,7 +101,8 @@ class MainActivity : ComponentActivity() {
                     if (stack.size > 1) back() else showExit = true
                 }
 
-                Box(Modifier.fillMaxSize().background(C.screen).systemBarsPadding()) {
+                Column(Modifier.fillMaxSize().background(C.screen).systemBarsPadding()) {
+                  Box(Modifier.weight(1f)) {
                     AnimatedContent(stack.last(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "nav") { screen ->
                         when (screen) {
                             Screen.Home -> HomeScreen(
@@ -106,6 +119,8 @@ class MainActivity : ComponentActivity() {
                                     // 연결 중이면 새 위치로 바로 다시 연결
                                     if (state is VpnState.Connected || state is VpnState.Connecting || state is VpnState.Checking) requestVpnThenConnect()
                                 },
+                                premiumSignedUp = premiumSignedUp,
+                                onPremium = { showPremium = true },
                             )
                             Screen.Settings -> SettingsScreen(vm, onBack = { back() },
                                 onOpenApps = { go(Screen.Apps) }, onOpenPrivacy = { go(Screen.Privacy) },
@@ -115,6 +130,28 @@ class MainActivity : ComponentActivity() {
                             Screen.Diag -> DiagnosticsScreen(onBack = { back() })
                         }
                     }
+                  }
+                    // 하단 배너: 홈과 위치 선택 화면에만 (설정·약관 화면에는 없음)
+                    if (stack.last() == Screen.Home || stack.last() == Screen.Servers) BannerAd()
+                }
+
+                if (showPremium) {
+                    PremiumDialog(
+                        signedUp = premiumSignedUp,
+                        onSignUp = {
+                            PremiumInterest.signUp(this@MainActivity)
+                            premiumSignedUp = true
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) newsPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        },
+                        onCancelSignUp = {
+                            PremiumInterest.cancel(this@MainActivity)
+                            premiumSignedUp = false
+                            showPremium = false
+                        },
+                        onDismiss = { showPremium = false },
+                    )
                 }
 
                 if (showExit) {
@@ -145,12 +182,12 @@ class MainActivity : ComponentActivity() {
                                     "• 연결하면 인터넷 트래픽이 자원봉사 서버를 거칩니다.\n" +
                                     "• 서버 운영자는 남용 방지를 위해 접속 기록을 보관할 수 있습니다.\n" +
                                     "• 금융 거래 등 민감한 용도에는 사용하지 마세요.\n\n" +
-                                    "개발자는 개인정보를 수집하지 않습니다.",
+                                    "개발자는 이름·연락처 같은 개인정보를 수집하지 않습니다. 무료 제공을 위해 화면 하단에 광고가 표시됩니다.",
                                 color = C.Muted, lineHeight = 20.sp,
                             )
                         },
                         confirmButton = {
-                            TextButton({ vm.prefs.consentAccepted = true; showConsent = false }) {
+                            TextButton({ vm.prefs.consentAccepted = true; showConsent = false; Ads.init(this@MainActivity) }) {
                                 Text("동의하고 시작", color = C.Cyan, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
                         },

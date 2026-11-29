@@ -1,5 +1,9 @@
 [versions]
 compose-bom = "2026.09.00"
+play-ads = "25.4.0"
+ump = "3.2.0"
+firebase-bom = "35.1.0"
+google-services = "4.5.0"
 roborazzi = "1.77.0"
 robolectric-shot = "4.18"
 activity-compose = "1.13.0"
@@ -32,6 +36,11 @@ robolectric = "4.16.1"
 jsonorg = "20260814"
 
 [libraries]
+play-ads = { group = "com.google.android.gms", name = "play-services-ads", version.ref = "play-ads" }
+ump = { group = "com.google.android.ump", name = "user-messaging-platform", version.ref = "ump" }
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebase-bom" }
+firebase-analytics = { group = "com.google.firebase", name = "firebase-analytics" }
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }
 compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
@@ -79,6 +88,7 @@ robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "
 json = { group = "org.json", name = "json", version.ref = "jsonorg"}
 
 [plugins]
+google-services = { id = "com.google.gms.google-services", version.ref = "google-services" }
 android-library = { id = "com.android.library", version.ref = "android-gradle-plugin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 android-application = { id = "com.android.application", version.ref = "android-gradle-plugin" }

@@ -5,6 +5,15 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// 광고 ID. 기본값은 구글 공식 테스트 ID. 실제 ID 는 gradle.properties 또는 -P 옵션으로 지정
+val admobAppId = (findProperty("admobAppId") as String?) ?: "ca-app-pub-3940256099942544~3347511713"
+val admobBannerId = (findProperty("admobBannerId") as String?) ?: "ca-app-pub-3940256099942544/9214589741"
+
+// Firebase(출시 알림 신청 집계)는 app/google-services.json 이 있을 때만 켠다
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // 서명 정보는 저장소 밖(keystore.properties, git 제외)에서 읽는다.
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
@@ -20,11 +29,13 @@ android {
         applicationId = "com.happyfamily1984.bungaevpn"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = 7
+        versionName = "1.1.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
+        manifestPlaceholders["admobAppId"] = admobAppId
+        buildConfigField("String", "ADMOB_BANNER_ID", "\"$admobBannerId\"")
     }
 
     // 라이브러리(:openvpn)에만 있는 플레이버 차원 지정
@@ -104,6 +115,14 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.androidx.core.ktx)
+
+    // 광고(하단 배너) + 광고 동의
+    implementation(libs.play.ads)
+    implementation(libs.ump)
+    // 출시 알림: 신청 수 집계(Analytics) + 알림 발송(Messaging 토픽)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.messaging)
 
     // 화면 캡처(스토어 스크린샷·디자인 확인)용 테스트
     testImplementation(libs.junit)

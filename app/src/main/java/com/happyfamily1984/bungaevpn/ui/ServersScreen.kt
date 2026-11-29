@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -49,6 +50,8 @@ fun ServersScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onPicked: () -> Unit,
+    premiumSignedUp: Boolean = false,
+    onPremium: () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf<String?>(vm.countries.firstOrNull()?.code) }
     Column(Modifier.fillMaxSize()) {
@@ -83,6 +86,7 @@ fun ServersScreen(
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Muted)
                 }
             }
+            item { PremiumCard(premiumSignedUp, onPremium) }
             if (vm.loadError != null && vm.countries.isEmpty()) {
                 item { Text(vm.loadError!!, color = C.Red, fontSize = 14.sp, modifier = Modifier.padding(8.dp)) }
             }
@@ -193,5 +197,29 @@ private fun CountryBlock(
             }
             Spacer(Modifier.height(2.dp))
         }
+    }
+}
+
+/** 유료 전용 서버 자리(준비 중). 누르면 출시 알림 신청 창 */
+@Composable
+private fun PremiumCard(signedUp: Boolean, onClick: () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth(), onClick = onClick) {
+        Box(
+            Modifier.size(52.dp).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Color(0xFFFFD66B), Color(0xFFE79A1E)))),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.Lock, null, tint = Color(0xFF3A2400), modifier = Modifier.size(24.dp)) }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text("번개 전용 서버", color = C.Fg, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (signedUp) "출시 알림 신청 완료" else "더 빠르고 안정적인 전용 서버 · 출시 알림 받기",
+                color = if (signedUp) C.Green else C.Muted, fontSize = 13.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            Modifier.clip(RoundedCornerShape(50)).background(Color(0x33FFC83D))
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        ) { Text("준비 중", color = C.Bolt, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
     }
 }
