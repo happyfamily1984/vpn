@@ -2,10 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 엔진 라이브러리가 요청하지만 이 앱에는 필요 없는 권한 제거 (스토어 정책) -->
+    <!-- 엔진 라이브러리가 요청하지만 이 앱에는 필요 없는 권한 제거 (스토어 정책)
+         RECEIVE_BOOT_COMPLETED 는 엔진의 연결 유지 작업(JobScheduler persisted)에 필요하므로 유지 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
 
     <!-- 앱별 제외 목록: 실행 가능한 앱만 조회 -->
     <queries>
