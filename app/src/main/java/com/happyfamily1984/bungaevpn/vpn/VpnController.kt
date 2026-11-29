@@ -48,6 +48,12 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
 
     private const val OVERALL_TIMEOUT_MS = 90_000L
     private const val SERVICE_STOP_WAIT_MS = 2_500L
+    private val NOISE = listOf(
+        "MANAGEMENT: CMD", "Control Channel MTU", "Data Channel MTU", "Socket Buffers",
+        "Socket flags", "TCPv4_CLIENT link local", "TLS: move_session", "TLS: tls_multi_process",
+        "VERIFY OK: depth=3", "VERIFY OK: depth=2", "VERIFY OK: depth=1", "WARNING: No server certificate",
+        "Re-using SSL/TLS context", "TCP/UDP: Preserving", "library versions",
+    )
 
     private lateinit var app: Context
     private lateinit var prefs: Prefs
@@ -66,6 +72,13 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
     private var serviceMayRun = false
     private var lastAttemptIp: String? = null
     private val failedIps = HashSet<String>()
+    /** 처음 받은 전체 후보. 인증 방식을 바꿔 다시 돌 때 사용 */
+    private var allCandidates: List<VpnServer> = emptyList()
+    /** true: 공용 계정(vpn/vpn) 전송, false: 인증서만 */
+    private var useCredentials = true
+    private var freshRequest = false
+    /** 이전 세션을 끄고 새 세션을 띄우기 전 대기 중 */
+    private var restartPending = false
 
     /** 진단 화면용 최근 로그 */
     private val logLines = ArrayDeque<String>()
@@ -91,6 +104,8 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
     fun setChecking(countryCode: String?) {
         userStopped = false
         failedIps.clear()
+        useCredentials = true
+        freshRequest = true
         _state.value = VpnState.Checking(countryCode)
     }
 
@@ -103,13 +118,15 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
             return
         }
         candidates = servers
+        if (freshRequest) { allCandidates = servers; freshRequest = false }
         userStopped = false
         lastAttemptIp = null
         _state.value = VpnState.Connecting(servers.first(), servers.size)
         // 이전 세션이 남아 있으면 먼저 끄고 서비스가 내려간 뒤 시작한다
         if (serviceMayRun || VpnStatus.isVPNActive()) {
+            restartPending = true
             stopService()
-            main.postDelayed({ if (!userStopped) launch() }, SERVICE_STOP_WAIT_MS)
+            main.postDelayed({ restartPending = false; if (!userStopped) launch() }, SERVICE_STOP_WAIT_MS)
         } else {
             launch()
         }
@@ -117,6 +134,7 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
 
     fun disconnect() {
         userStopped = true
+        restartPending = false
         main.removeCallbacks(timeout)
         stopService()
         _state.value = VpnState.Disconnected
@@ -125,11 +143,12 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
 
     private fun launch() {
         try {
-            val profile = buildProfile(candidates, prefs.excludedApps)
+            val profile = buildProfile(candidates, prefs.excludedApps, useCredentials)
+            lastAttemptIp = null
             ProfileManager.setTemporaryProfile(app, profile)
             attemptStartedAt = SystemClock.elapsedRealtime()
             serviceMayRun = true
-            log("앱: 서버 ${candidates.size}곳으로 연결 시작 (${candidates.joinToString { it.ip + ":" + it.port + "/" + it.proto }})")
+            log("앱: 서버 ${candidates.size}곳으로 연결 시작, 인증=${if (useCredentials) "계정+인증서" else "인증서만"} (${candidates.joinToString { it.ip + ":" + it.port + "/" + it.proto }})")
             VPNLaunchHelper.startOpenVpn(profile, app, "사용자 연결", false)
             main.postDelayed(timeout, OVERALL_TIMEOUT_MS)
         } catch (e: Exception) {
@@ -140,7 +159,7 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
     }
 
     /** 엔진에 넘길 VPN 프로필 */
-    internal fun buildProfile(servers: List<VpnServer>, excluded: Set<String>): VpnProfile {
+    internal fun buildProfile(servers: List<VpnServer>, excluded: Set<String>, withCredentials: Boolean = true): VpnProfile {
         val cp = ConfigParser()
         cp.parseConfig(StringReader(buildMergedConfig(servers)))
         val profile = cp.convertProfile()
@@ -148,12 +167,14 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
         profile.mAllowedAppsVpn = HashSet(excluded)
         profile.mAllowedAppsVpnAreDisallowed = true
         profile.mConnections.forEach { it.mConnectTimeout = 6 }
-        // VPN Gate(SoftEther) 서버 공용 계정. 인증서와 함께 보낸다.
-        profile.mAuthenticationType = VpnProfile.TYPE_USERPASS_CERTIFICATES
-        profile.mUsername = "vpn"
-        profile.mPassword = "vpn"
-        // 인증 실패 시 프로세스를 끝내지 않고 다음 서버로 넘어감
-        profile.mAuthRetry = VpnProfile.AUTH_RETRY_NOINTERACT
+        if (withCredentials) {
+            // VPN Gate(SoftEther) 서버 공용 계정. 인증서와 함께 보낸다.
+            profile.mAuthenticationType = VpnProfile.TYPE_USERPASS_CERTIFICATES
+            profile.mUsername = "vpn"
+            profile.mPassword = "vpn"
+        }
+        // 인증에 실패하면 엔진이 종료되고, 앱이 그 서버를 빼고 다시 시작한다.
+        // (auth-retry 를 쓰면 같은 서버만 10초 간격으로 되풀이한다)
         profile.mUseCustomConfig = true
         // 응답 없는 서버는 빨리 포기하고 다음 remote 로
         profile.mCustomConfigOptions = "server-poll-timeout 8\nhand-window 20\ndata-ciphers-fallback AES-128-CBC\n"
@@ -216,8 +237,9 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
                     if (current !is VpnState.Failed) _state.value = VpnState.Disconnected
                     return
                 }
-                // 시작 직후 이전 세션의 종료 신호는 무시
-                if (SystemClock.elapsedRealtime() - attemptStartedAt < 4000) return
+                // 이번 시도에서 아직 어떤 서버에도 접속하지 않았다면 이전 세션의 종료 신호
+                // (서버 접속을 한 번도 시도하지 못한 채 엔진이 죽는 경우는 전체 시간 초과가 처리)
+                if (raw == "NOPROCESS" || restartPending || lastAttemptIp == null) return
                 when (current) {
                     is VpnState.Connected -> {
                         if (prefs.reconnect && candidates.size > 1) {
@@ -236,6 +258,12 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
                         if (rest.isNotEmpty() && rest.size < candidates.size) {
                             log("앱: 남은 서버 ${rest.size}곳으로 다시 시도")
                             connect(rest)
+                        } else if (rest.isEmpty() && useCredentials && allCandidates.isNotEmpty()) {
+                            // 모든 서버가 계정 인증을 거절 → 인증서만으로 한 바퀴 더
+                            log("앱: 인증 방식을 바꿔 전체 서버 다시 시도")
+                            useCredentials = false
+                            failedIps.clear()
+                            connect(allCandidates)
                         } else {
                             userStopped = true
                             _state.value = VpnState.Failed("연결이 종료되었습니다 (${raw ?: "알 수 없음"}). 다시 시도해 주세요.")
@@ -273,13 +301,15 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
         }
         // 설정 덤프처럼 긴 디버그 출력은 진단 기록에서 제외
         if (text.startsWith("  ") || text.startsWith("Connection profiles")) return
+        // 반복되는 저수준 출력도 제외해 여러 서버 시도가 한 화면에 담기게 한다
+        if (NOISE.any { text.startsWith(it) }) return
         log(text)
     }
 
     @Synchronized
     fun log(text: String) {
         logLines.addLast("${timeFmt.format(Date())} $text")
-        while (logLines.size > 300) logLines.removeFirst()
+        while (logLines.size > 600) logLines.removeFirst()
     }
 
     @Synchronized
