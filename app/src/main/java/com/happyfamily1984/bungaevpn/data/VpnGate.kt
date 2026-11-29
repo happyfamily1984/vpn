@@ -16,6 +16,7 @@ data class VpnServer(
     val countryCode: String,
     val sessions: Int,
     val proto: String,
+    val port: Int,
     val config: String,
 ) {
     val speedMbps: Int get() = (speedBps / 1_000_000L).toInt()
@@ -82,7 +83,7 @@ class VpnGateRepository(private val context: Context) {
         /** 국가 최고 속도가 이 값 이상인 나라만 노출 */
         const val MIN_COUNTRY_MBPS = 100
         const val MAX_COUNTRIES = 5
-        const val SERVERS_PER_COUNTRY = 8
+        const val SERVERS_PER_COUNTRY = 16
 
         fun parse(text: String): List<VpnServer> {
             val out = ArrayList<VpnServer>()
@@ -97,6 +98,7 @@ class VpnGateRepository(private val context: Context) {
                 }
                 if (!config.contains("remote ")) return@forEach
                 val proto = Regex("(?m)^proto\\s+(\\w+)").find(config)?.groupValues?.get(1) ?: "tcp"
+                val port = Regex("(?m)^remote\\s+\\S+\\s+(\\d+)").find(config)?.groupValues?.get(1)?.toIntOrNull() ?: 443
                 out += VpnServer(
                     hostName = f[0],
                     ip = f[1],
@@ -107,6 +109,7 @@ class VpnGateRepository(private val context: Context) {
                     countryCode = f[6].uppercase(),
                     sessions = f[7].toIntOrNull() ?: 0,
                     proto = proto.lowercase(),
+                    port = port,
                     config = config,
                 )
             }

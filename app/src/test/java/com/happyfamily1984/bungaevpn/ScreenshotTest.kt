@@ -109,7 +109,7 @@ class ScreenshotTest {
         val vm = viewModel()
         val server = vm.candidates().first()
         shot("05-connecting") {
-            HomeScreen(VpnState.Connecting(server, 1, 5), Traffic(), null, vm.selectionTitle(), vm.selectionFlag(), {}, {}, {})
+            HomeScreen(VpnState.Connecting(server, 5), Traffic(), null, vm.selectionTitle(), vm.selectionFlag(), {}, {}, {})
         }
     }
 

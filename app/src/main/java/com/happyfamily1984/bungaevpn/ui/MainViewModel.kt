@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.happyfamily1984.bungaevpn.data.CountryGroup
 import com.happyfamily1984.bungaevpn.data.Prefs
+import com.happyfamily1984.bungaevpn.data.ServerProbe
 import com.happyfamily1984.bungaevpn.data.VpnGateRepository
 import com.happyfamily1984.bungaevpn.data.VpnServer
 import com.happyfamily1984.bungaevpn.vpn.VpnController
@@ -81,7 +82,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.selection = sel
     }
 
-    /** 현재 선택에 맞는 연결 후보(빠른 순, 최대 5개) */
+    /** 현재 선택에 맞는 후보 서버 (빠른 순) */
     fun candidates(): List<VpnServer> {
         val pool = countries.flatMap { it.servers }.sortedByDescending { it.speedBps }
         return when {
@@ -96,7 +97,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 else listOf(s) + pool.filter { it.countryCode == s.countryCode && it != s }
             }
             else -> pool
-        }.take(5)
+        }
+    }
+
+    /** 응답 확인 후 연결. (VPN 권한 승인 뒤 호출) */
+    fun startConnect() {
+        VpnController.setChecking(if (selection == "auto") null else selectionFlag())
+        viewModelScope.launch {
+            if (countries.isEmpty()) {
+                try {
+                    allServers = withContext(Dispatchers.IO) { repo.load(false) }
+                    rebuild()
+                } catch (_: Exception) {
+                }
+            }
+            val pool = candidates().take(24)
+            val pinned = if (selection.startsWith("server:")) pool.firstOrNull() else null
+            val ranked = withContext(Dispatchers.IO) { ServerProbe.rank(pool, pinned) }
+            VpnController.log("앱: 응답 확인 ${pool.size}곳 중 ${ranked.size}곳 사용")
+            // 확인하는 동안 사용자가 취소했으면 연결하지 않음
+            if (VpnController.state.value is VpnState.Checking) VpnController.connect(ranked)
+        }
     }
 
     /** 홈 카드에 표시할 선택 요약 */

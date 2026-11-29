@@ -36,6 +36,7 @@ import androidx.core.content.ContextCompat
 import com.happyfamily1984.bungaevpn.ui.AppExclusionScreen
 import com.happyfamily1984.bungaevpn.ui.BungaeTheme
 import com.happyfamily1984.bungaevpn.ui.C
+import com.happyfamily1984.bungaevpn.ui.DiagnosticsScreen
 import com.happyfamily1984.bungaevpn.ui.HomeScreen
 import com.happyfamily1984.bungaevpn.ui.MainViewModel
 import com.happyfamily1984.bungaevpn.ui.PrivacyScreen
@@ -44,7 +45,7 @@ import com.happyfamily1984.bungaevpn.ui.SettingsScreen
 import com.happyfamily1984.bungaevpn.vpn.VpnController
 import com.happyfamily1984.bungaevpn.vpn.VpnState
 
-enum class Screen { Home, Servers, Settings, Apps, Privacy }
+enum class Screen { Home, Servers, Settings, Apps, Privacy, Diag }
 
 class MainActivity : ComponentActivity() {
 
@@ -103,13 +104,15 @@ class MainActivity : ComponentActivity() {
                                 onPicked = {
                                     back()
                                     // 연결 중이면 새 위치로 바로 다시 연결
-                                    if (state is VpnState.Connected || state is VpnState.Connecting) requestVpnThenConnect()
+                                    if (state is VpnState.Connected || state is VpnState.Connecting || state is VpnState.Checking) requestVpnThenConnect()
                                 },
                             )
                             Screen.Settings -> SettingsScreen(vm, onBack = { back() },
-                                onOpenApps = { go(Screen.Apps) }, onOpenPrivacy = { go(Screen.Privacy) })
+                                onOpenApps = { go(Screen.Apps) }, onOpenPrivacy = { go(Screen.Privacy) },
+                                onOpenDiag = { go(Screen.Diag) })
                             Screen.Apps -> AppExclusionScreen(vm, onBack = { back() })
                             Screen.Privacy -> PrivacyScreen(onBack = { back() })
+                            Screen.Diag -> DiagnosticsScreen(onBack = { back() })
                         }
                     }
                 }
@@ -160,7 +163,7 @@ class MainActivity : ComponentActivity() {
 
     private fun onPower() {
         when (vm.vpnState.value) {
-            is VpnState.Connected, is VpnState.Connecting -> VpnController.disconnect()
+            is VpnState.Connected, is VpnState.Connecting, is VpnState.Checking -> VpnController.disconnect()
             else -> {
                 if (Build.VERSION.SDK_INT >= 33 &&
                     ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -179,10 +182,6 @@ class MainActivity : ComponentActivity() {
 
     private fun doConnect() {
         pendingConnect = false
-        if (vm.countries.isEmpty()) {
-            vm.refresh(false) { VpnController.connect(vm.candidates()) }
-        } else {
-            VpnController.connect(vm.candidates())
-        }
+        vm.startConnect()
     }
 }

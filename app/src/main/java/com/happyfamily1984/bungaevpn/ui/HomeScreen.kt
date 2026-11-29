@@ -67,13 +67,15 @@ fun HomeScreen(
             // 상태
             when (state) {
                 is VpnState.Connected -> Pill("보호 중", C.Green)
-                is VpnState.Connecting -> Pill("연결 중 ${state.attempt}/${state.total}", C.Cyan)
+                is VpnState.Checking -> Pill("서버 확인 중", C.Cyan)
+                is VpnState.Connecting -> Pill("연결 중", C.Cyan)
                 is VpnState.Failed -> Pill("연결 실패", C.Red)
                 VpnState.Disconnected -> Pill("보호되지 않음", C.Muted)
             }
             Spacer(Modifier.height(14.dp))
             val title = when (state) {
                 is VpnState.Connected -> "${countryName(state.server.countryCode, state.server.countryName)}에 연결됨"
+                is VpnState.Checking -> "빠른 서버 찾는 중"
                 is VpnState.Connecting -> "${countryName(state.server.countryCode, state.server.countryName)} 서버에 연결 중"
                 is VpnState.Failed -> "다시 시도해 주세요"
                 VpnState.Disconnected -> "연결되지 않음"
@@ -82,7 +84,7 @@ fun HomeScreen(
 
             GlobePower(
                 connected = state is VpnState.Connected,
-                connecting = state is VpnState.Connecting,
+                connecting = state is VpnState.Connecting || state is VpnState.Checking,
                 onClick = onPower,
                 modifier = Modifier.fillMaxWidth().aspectRatio(1.08f).padding(vertical = 4.dp),
             )
@@ -90,7 +92,8 @@ fun HomeScreen(
             when (state) {
                 is VpnState.Connected -> ConnectedTimer(state.sinceElapsed)
                 is VpnState.Failed -> Text(state.message, color = C.Red, fontSize = 14.sp, textAlign = TextAlign.Center)
-                is VpnState.Connecting -> Text("${state.server.hostName} · ${state.server.proto.uppercase()}",
+                is VpnState.Checking -> Text("휴대폰에서 응답하는 서버를 확인하고 있습니다", color = C.Muted, fontSize = 15.sp)
+                is VpnState.Connecting -> Text("${state.server.hostName} · ${state.server.proto.uppercase()} · 후보 ${state.total}곳",
                     color = C.Muted, fontSize = 15.sp)
                 VpnState.Disconnected -> Text("버튼을 눌러 가장 빠른 서버에 연결합니다", color = C.Muted, fontSize = 15.sp)
             }

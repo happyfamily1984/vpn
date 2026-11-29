@@ -55,7 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenApps: () -> Unit, onOpenPrivacy: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenApps: () -> Unit, onOpenPrivacy: () -> Unit, onOpenDiag: () -> Unit = {}) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenHeader("설정", onBack)
@@ -81,6 +81,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenApps: () -> Unit
         Section("정보")
         Group {
             LinkRow("개인정보처리방침", null, onClick = onOpenPrivacy)
+            Divider()
+            LinkRow("진단 기록", "연결 문제가 있을 때 원인 확인", onClick = onOpenDiag)
             Divider()
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
                 Text("버전", color = C.Fg, fontSize = 16.sp, modifier = Modifier.weight(1f))
@@ -233,3 +235,38 @@ val PRIVACY_SECTIONS = listOf(
     "5. 주의 사항" to "공개 자원봉사 서버는 상업용 VPN만큼의 보안·안정성을 보장하지 않습니다. 금융 거래 등 민감한 용도에는 사용하지 마세요. 불법적인 목적으로 사용해서는 안 됩니다.",
     "6. 문의" to "happyfamily1984.3@gmail.com",
 )
+
+@Composable
+fun DiagnosticsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val text = remember {
+        val crash = java.io.File(ctx.filesDir, com.happyfamily1984.bungaevpn.BungaeApp.CRASH_FILE)
+            .takeIf { it.exists() }?.readText()
+        buildString {
+            append("버전 ").append(BuildConfig.VERSION_NAME).append(" / Android ").append(android.os.Build.VERSION.RELEASE)
+                .append(" / ").append(android.os.Build.MODEL).append("\n\n")
+            if (crash != null) append("■ 마지막 비정상 종료\n").append(crash.take(4000)).append("\n\n")
+            append("■ 최근 연결 기록\n").append(com.happyfamily1984.bungaevpn.vpn.VpnController.recentLog().ifBlank { "(기록 없음)" })
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("진단 기록", onBack) {
+            Box(
+                Modifier.clip(RoundedCornerShape(12.dp)).background(C.Purple)
+                    .clickable {
+                        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("진단 기록", text))
+                        android.widget.Toast.makeText(ctx, "복사했습니다", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) { Text("복사", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+        }
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(
+                text, color = C.Muted, fontSize = 11.sp, lineHeight = 15.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            )
+        }
+    }
+}

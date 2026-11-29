@@ -13,6 +13,7 @@ import com.happyfamily1984.bungaevpn.data.VpnServer
 import de.blinkt.openvpn.core.ConfigParser
 import de.blinkt.openvpn.core.ConnectionStatus
 import de.blinkt.openvpn.core.IOpenVPNServiceInternal
+import de.blinkt.openvpn.core.LogItem
 import de.blinkt.openvpn.core.OpenVPNService
 import de.blinkt.openvpn.core.ProfileManager
 import de.blinkt.openvpn.core.VPNLaunchHelper
@@ -20,10 +21,15 @@ import de.blinkt.openvpn.core.VpnStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.StringReader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 sealed interface VpnState {
     data object Disconnected : VpnState
-    data class Connecting(val server: VpnServer, val attempt: Int, val total: Int) : VpnState
+    /** 휴대폰에서 서버 응답 여부를 확인하는 단계 */
+    data class Checking(val countryCode: String?) : VpnState
+    data class Connecting(val server: VpnServer, val total: Int) : VpnState
     data class Connected(val server: VpnServer, val sinceElapsed: Long) : VpnState
     data class Failed(val message: String) : VpnState
 }
@@ -31,11 +37,16 @@ sealed interface VpnState {
 data class Traffic(val downMbps: Double = 0.0, val upMbps: Double = 0.0)
 
 /**
- * OpenVPN 엔진 제어. 후보 서버를 순서대로 시도하고, 정해진 시간 안에 연결되지 않으면 다음 서버로 넘어간다.
+ * OpenVPN 엔진 제어.
+ *
+ * VPN Gate 서버들은 CA·클라이언트 인증서·암호 설정이 모두 같으므로, 여러 서버를 remote 목록으로
+ * 묶어 OpenVPN 세션 하나로 시작한다. 실패한 서버에서 다음 서버로 넘어가는 일은 OpenVPN 이 한다.
+ * (서비스를 반복해서 다시 시작하면 안드로이드의 포그라운드 서비스 제한에 걸려 앱이 종료된다.)
  */
-object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener {
+object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, VpnStatus.LogListener {
 
-    private const val ATTEMPT_TIMEOUT_MS = 20_000L
+    private const val OVERALL_TIMEOUT_MS = 90_000L
+    private const val SERVICE_STOP_WAIT_MS = 2_500L
 
     private lateinit var app: Context
     private lateinit var prefs: Prefs
@@ -48,30 +59,55 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener {
     val traffic: StateFlow<Traffic> = _traffic
 
     private var candidates: List<VpnServer> = emptyList()
-    private var index = 0
     private var userStopped = true
     private var lastCountAt = 0L
     private var attemptStartedAt = 0L
+    private var serviceMayRun = false
 
-    private val timeout = Runnable { tryNext("응답 없음") }
+    /** 진단 화면용 최근 로그 */
+    private val logLines = ArrayDeque<String>()
+    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+    private val timeout = Runnable {
+        if (_state.value is VpnState.Connecting) {
+            log("앱: 전체 시간 초과, 연결 중단")
+            userStopped = true
+            stopService()
+            _state.value = VpnState.Failed("응답하는 서버가 없습니다. 잠시 후 다시 시도하거나 다른 위치를 선택해 보세요.")
+        }
+    }
 
     fun init(context: Context) {
         app = context.applicationContext
         prefs = Prefs(app)
         VpnStatus.addStateListener(this)
         VpnStatus.addByteCountListener(this)
+        VpnStatus.addLogListener(this)
     }
 
-    /** VpnService.prepare() 승인 후 호출 */
+    fun setChecking(countryCode: String?) {
+        userStopped = false
+        _state.value = VpnState.Checking(countryCode)
+    }
+
+    /** VpnService.prepare() 승인 후, 응답 확인을 마친 서버 목록으로 호출 */
     fun connect(servers: List<VpnServer>) {
+        main.removeCallbacks(timeout)
         if (servers.isEmpty()) {
-            _state.value = VpnState.Failed("연결할 서버가 없습니다")
+            userStopped = true
+            _state.value = VpnState.Failed("응답하는 서버를 찾지 못했습니다. 인터넷 연결을 확인하거나 다른 위치를 선택해 보세요.")
             return
         }
         candidates = servers
-        index = 0
         userStopped = false
-        start(candidates[0])
+        _state.value = VpnState.Connecting(servers.first(), servers.size)
+        // 이전 세션이 남아 있으면 먼저 끄고 서비스가 내려간 뒤 시작한다
+        if (serviceMayRun || VpnStatus.isVPNActive()) {
+            stopService()
+            main.postDelayed({ if (!userStopped) launch() }, SERVICE_STOP_WAIT_MS)
+        } else {
+            launch()
+        }
     }
 
     fun disconnect() {
@@ -82,37 +118,44 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener {
         _traffic.value = Traffic()
     }
 
-    private fun start(server: VpnServer) {
-        _state.value = VpnState.Connecting(server, index + 1, candidates.size)
-        attemptStartedAt = SystemClock.elapsedRealtime()
-        _traffic.value = Traffic()
+    private fun launch() {
         try {
+            val config = buildMergedConfig(candidates)
             val cp = ConfigParser()
-            cp.parseConfig(StringReader(server.config))
+            cp.parseConfig(StringReader(config))
             val profile = cp.convertProfile()
-            profile.mName = "${server.countryCode} ${server.hostName}"
+            profile.mName = "번개 VPN"
             profile.mAllowedAppsVpn = HashSet(prefs.excludedApps)
             profile.mAllowedAppsVpnAreDisallowed = true
+            profile.mConnections.forEach { it.mConnectTimeout = 6 }
+            profile.mUseCustomConfig = true
+            // 응답 없는 서버는 빨리 포기하고 다음 remote 로
+            profile.mCustomConfigOptions = "server-poll-timeout 8\nhand-window 20\ndata-ciphers-fallback AES-128-CBC\n"
             ProfileManager.setTemporaryProfile(app, profile)
-            VPNLaunchHelper.startOpenVpn(profile, app, "사용자 연결", true)
-            main.removeCallbacks(timeout)
-            main.postDelayed(timeout, ATTEMPT_TIMEOUT_MS)
+            attemptStartedAt = SystemClock.elapsedRealtime()
+            serviceMayRun = true
+            log("앱: 서버 ${candidates.size}곳으로 연결 시작 (${candidates.joinToString { it.ip + ":" + it.port + "/" + it.proto }})")
+            VPNLaunchHelper.startOpenVpn(profile, app, "사용자 연결", false)
+            main.postDelayed(timeout, OVERALL_TIMEOUT_MS)
         } catch (e: Exception) {
-            tryNext(e.message ?: "설정 오류")
+            log("앱: 시작 오류 $e")
+            userStopped = true
+            _state.value = VpnState.Failed("연결을 시작하지 못했습니다: ${e.message}")
         }
     }
 
-    private fun tryNext(reason: String) {
-        main.removeCallbacks(timeout)
-        if (userStopped) return
-        index++
-        if (index < candidates.size) {
-            start(candidates[index])
-        } else {
-            userStopped = true
-            stopService()
-            _state.value = VpnState.Failed("연결하지 못했습니다 ($reason). 다른 위치를 선택해 보세요.")
+    /** 첫 서버 설정을 바탕으로 remote 를 후보 수만큼 나열한 설정을 만든다 */
+    internal fun buildMergedConfig(servers: List<VpnServer>): String {
+        val base = servers.first().config.lineSequence()
+            .filterNot { line ->
+                val t = line.trim()
+                t.startsWith("remote ") || t.startsWith("proto ") || t.startsWith("resolv-retry")
+            }
+            .joinToString("\n")
+        val remotes = servers.joinToString("\n") { s ->
+            "remote ${s.ip} ${s.port} ${if (s.proto == "udp") "udp" else "tcp-client"}"
         }
+        return "$remotes\n$base\n"
     }
 
     // ---- 엔진 콜백 (임의 스레드) ----
@@ -121,40 +164,58 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener {
         state: String?, logmessage: String?, localizedResId: Int,
         level: ConnectionStatus?, intent: Intent?,
     ) {
-        main.post { onLevel(level, state) }
+        main.post { onLevel(level, state, logmessage) }
     }
 
-    private fun onLevel(level: ConnectionStatus?, raw: String?) {
+    private fun onLevel(level: ConnectionStatus?, raw: String?, msg: String?) {
         val current = _state.value
         when (level) {
             ConnectionStatus.LEVEL_CONNECTED -> {
                 main.removeCallbacks(timeout)
-                val server = when (current) {
-                    is VpnState.Connecting -> current.server
-                    is VpnState.Connected -> return
-                    else -> candidates.getOrNull(index) ?: return
-                }
+                if (current is VpnState.Connected) return
+                if (userStopped) return
+                // CONNECTED 메시지에 실제 접속한 서버 IP 가 들어 있다
+                val server = candidates.firstOrNull { msg?.contains(it.ip) == true }
+                    ?: (current as? VpnState.Connecting)?.server
+                    ?: candidates.firstOrNull() ?: return
+                log("앱: 연결됨 → ${server.hostName} (${server.ip})")
                 _state.value = VpnState.Connected(server, SystemClock.elapsedRealtime())
             }
-            ConnectionStatus.LEVEL_AUTH_FAILED -> tryNext("인증 실패")
+            ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET,
+            ConnectionStatus.LEVEL_CONNECTING_SERVER_REPLIED -> {
+                // 지금 시도 중인 서버를 화면에 표시
+                if (current is VpnState.Connecting) {
+                    candidates.firstOrNull { msg?.contains(it.ip) == true }?.let {
+                        _state.value = VpnState.Connecting(it, candidates.size)
+                    }
+                }
+            }
+            ConnectionStatus.LEVEL_AUTH_FAILED -> {
+                log("앱: 인증 실패")
+            }
             ConnectionStatus.LEVEL_NOTCONNECTED -> {
-                // 다음 서버로 교체 중에 오는 NOTCONNECTED 는 무시
-                // (이전 프로세스 종료 신호가 새 시도 직후에 도착할 수 있음)
-                if (current is VpnState.Connecting &&
-                    (raw == "NOPROCESS" || SystemClock.elapsedRealtime() - attemptStartedAt < 4000)
-                ) return
-                when {
-                    userStopped -> _state.value = VpnState.Disconnected
-                    current is VpnState.Connected && prefs.reconnect -> {
-                        index = (index + 1).coerceAtMost(candidates.size)
-                        if (index < candidates.size) start(candidates[index])
-                        else { userStopped = true; _state.value = VpnState.Disconnected }
+                if (raw == "NOPROCESS") serviceMayRun = false
+                if (userStopped) {
+                    if (current !is VpnState.Failed) _state.value = VpnState.Disconnected
+                    return
+                }
+                // 시작 직후 이전 세션의 종료 신호는 무시
+                if (SystemClock.elapsedRealtime() - attemptStartedAt < 4000) return
+                when (current) {
+                    is VpnState.Connected -> {
+                        if (prefs.reconnect && candidates.size > 1) {
+                            log("앱: 연결 끊김, 다른 서버로 재연결")
+                            connect(candidates.filter { it != current.server })
+                        } else {
+                            userStopped = true
+                            _state.value = VpnState.Disconnected
+                        }
                     }
-                    current is VpnState.Connected -> {
+                    is VpnState.Connecting -> {
+                        main.removeCallbacks(timeout)
                         userStopped = true
-                        _state.value = VpnState.Disconnected
+                        _state.value = VpnState.Failed("연결이 종료되었습니다 (${raw ?: "알 수 없음"}). 다시 시도해 주세요.")
                     }
-                    current is VpnState.Connecting -> tryNext("연결 종료")
                     else -> {}
                 }
             }
@@ -171,6 +232,20 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener {
         _traffic.value = Traffic(diffIn * 8 / dt / 1_000_000.0, diffOut * 8 / dt / 1_000_000.0)
     }
 
+    override fun newLog(logItem: LogItem?) {
+        val text = try { logItem?.getString(app) } catch (_: Exception) { null } ?: return
+        log(text)
+    }
+
+    @Synchronized
+    fun log(text: String) {
+        logLines.addLast("${timeFmt.format(Date())} $text")
+        while (logLines.size > 300) logLines.removeFirst()
+    }
+
+    @Synchronized
+    fun recentLog(): String = logLines.joinToString("\n")
+
     private fun stopService() {
         val intent = Intent(app, OpenVPNService::class.java).setAction(OpenVPNService.START_SERVICE)
         val conn = object : ServiceConnection {
@@ -183,9 +258,9 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener {
             }
             override fun onServiceDisconnected(name: ComponentName?) {}
         }
-        app.bindService(intent, conn, Context.BIND_AUTO_CREATE)
+        try {
+            app.bindService(intent, conn, Context.BIND_AUTO_CREATE)
+        } catch (_: Exception) {
+        }
     }
-
-    /** 앱 재시작 시 엔진이 이미 연결 중이면 상태를 복원 */
-    fun isEngineActive(): Boolean = VpnStatus.isVPNActive()
 }
