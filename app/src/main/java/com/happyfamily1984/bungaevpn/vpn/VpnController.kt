@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.happyfamily1984.bungaevpn.data.Prefs
 import com.happyfamily1984.bungaevpn.data.VpnServer
+import de.blinkt.openvpn.VpnProfile
 import de.blinkt.openvpn.core.ConfigParser
 import de.blinkt.openvpn.core.ConnectionStatus
 import de.blinkt.openvpn.core.IOpenVPNServiceInternal
@@ -63,6 +64,8 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
     private var lastCountAt = 0L
     private var attemptStartedAt = 0L
     private var serviceMayRun = false
+    private var lastAttemptIp: String? = null
+    private val failedIps = HashSet<String>()
 
     /** 진단 화면용 최근 로그 */
     private val logLines = ArrayDeque<String>()
@@ -87,6 +90,7 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
 
     fun setChecking(countryCode: String?) {
         userStopped = false
+        failedIps.clear()
         _state.value = VpnState.Checking(countryCode)
     }
 
@@ -100,6 +104,7 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
         }
         candidates = servers
         userStopped = false
+        lastAttemptIp = null
         _state.value = VpnState.Connecting(servers.first(), servers.size)
         // 이전 세션이 남아 있으면 먼저 끄고 서비스가 내려간 뒤 시작한다
         if (serviceMayRun || VpnStatus.isVPNActive()) {
@@ -120,17 +125,7 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
 
     private fun launch() {
         try {
-            val config = buildMergedConfig(candidates)
-            val cp = ConfigParser()
-            cp.parseConfig(StringReader(config))
-            val profile = cp.convertProfile()
-            profile.mName = "번개 VPN"
-            profile.mAllowedAppsVpn = HashSet(prefs.excludedApps)
-            profile.mAllowedAppsVpnAreDisallowed = true
-            profile.mConnections.forEach { it.mConnectTimeout = 6 }
-            profile.mUseCustomConfig = true
-            // 응답 없는 서버는 빨리 포기하고 다음 remote 로
-            profile.mCustomConfigOptions = "server-poll-timeout 8\nhand-window 20\ndata-ciphers-fallback AES-128-CBC\n"
+            val profile = buildProfile(candidates, prefs.excludedApps)
             ProfileManager.setTemporaryProfile(app, profile)
             attemptStartedAt = SystemClock.elapsedRealtime()
             serviceMayRun = true
@@ -142,6 +137,27 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
             userStopped = true
             _state.value = VpnState.Failed("연결을 시작하지 못했습니다: ${e.message}")
         }
+    }
+
+    /** 엔진에 넘길 VPN 프로필 */
+    internal fun buildProfile(servers: List<VpnServer>, excluded: Set<String>): VpnProfile {
+        val cp = ConfigParser()
+        cp.parseConfig(StringReader(buildMergedConfig(servers)))
+        val profile = cp.convertProfile()
+        profile.mName = "번개 VPN"
+        profile.mAllowedAppsVpn = HashSet(excluded)
+        profile.mAllowedAppsVpnAreDisallowed = true
+        profile.mConnections.forEach { it.mConnectTimeout = 6 }
+        // VPN Gate(SoftEther) 서버 공용 계정. 인증서와 함께 보낸다.
+        profile.mAuthenticationType = VpnProfile.TYPE_USERPASS_CERTIFICATES
+        profile.mUsername = "vpn"
+        profile.mPassword = "vpn"
+        // 인증 실패 시 프로세스를 끝내지 않고 다음 서버로 넘어감
+        profile.mAuthRetry = VpnProfile.AUTH_RETRY_NOINTERACT
+        profile.mUseCustomConfig = true
+        // 응답 없는 서버는 빨리 포기하고 다음 remote 로
+        profile.mCustomConfigOptions = "server-poll-timeout 8\nhand-window 20\ndata-ciphers-fallback AES-128-CBC\n"
+        return profile
     }
 
     /** 첫 서버 설정을 바탕으로 remote 를 후보 수만큼 나열한 설정을 만든다 */
@@ -191,7 +207,8 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
                 }
             }
             ConnectionStatus.LEVEL_AUTH_FAILED -> {
-                log("앱: 인증 실패")
+                log("앱: 인증 실패 (${lastAttemptIp ?: "?"})")
+                lastAttemptIp?.let { failedIps += it }
             }
             ConnectionStatus.LEVEL_NOTCONNECTED -> {
                 if (raw == "NOPROCESS") serviceMayRun = false
@@ -213,8 +230,16 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
                     }
                     is VpnState.Connecting -> {
                         main.removeCallbacks(timeout)
-                        userStopped = true
-                        _state.value = VpnState.Failed("연결이 종료되었습니다 (${raw ?: "알 수 없음"}). 다시 시도해 주세요.")
+                        // 엔진이 끝나 버렸으면 실패한 서버를 빼고 남은 서버로 다시 시작
+                        lastAttemptIp?.let { failedIps += it }
+                        val rest = candidates.filter { it.ip !in failedIps }
+                        if (rest.isNotEmpty() && rest.size < candidates.size) {
+                            log("앱: 남은 서버 ${rest.size}곳으로 다시 시도")
+                            connect(rest)
+                        } else {
+                            userStopped = true
+                            _state.value = VpnState.Failed("연결이 종료되었습니다 (${raw ?: "알 수 없음"}). 다시 시도해 주세요.")
+                        }
                     }
                     else -> {}
                 }
@@ -234,6 +259,20 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
 
     override fun newLog(logItem: LogItem?) {
         val text = try { logItem?.getString(app) } catch (_: Exception) { null } ?: return
+        // 지금 접속을 시도하는 서버 IP 기록
+        if (text.startsWith("Attempting to establish") || text.contains("link remote:")) {
+            Regex("\\[AF_INET\\]([0-9.]+)").find(text)?.groupValues?.get(1)?.let { ip ->
+                lastAttemptIp = ip
+                main.post {
+                    val cur = _state.value
+                    if (cur is VpnState.Connecting) candidates.firstOrNull { it.ip == ip }?.let {
+                        _state.value = VpnState.Connecting(it, candidates.size)
+                    }
+                }
+            }
+        }
+        // 설정 덤프처럼 긴 디버그 출력은 진단 기록에서 제외
+        if (text.startsWith("  ") || text.startsWith("Connection profiles")) return
         log(text)
     }
 

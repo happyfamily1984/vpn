@@ -26,7 +26,7 @@ class BungaeApp : ICSOpenVPNApplication() {
                 e.printStackTrace(PrintWriter(sw))
                 val proc = if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName() else "?"
                 val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-                File(filesDir, CRASH_FILE).writeText("[$time] 프로세스=$proc 스레드=${t.name}\n$sw")
+                File(filesDir, CRASH_FILE).writeText("[$time] 버전=${BuildConfig.VERSION_NAME} 프로세스=$proc 스레드=${t.name}\n$sw")
             } catch (_: Throwable) {
             }
             previous?.uncaughtException(t, e)

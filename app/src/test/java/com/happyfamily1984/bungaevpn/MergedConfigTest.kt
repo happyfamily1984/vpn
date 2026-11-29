@@ -32,12 +32,13 @@ class MergedConfigTest {
             assertEquals(s.port.toString(), profile.mConnections[i].mServerPort)
             assertEquals(s.proto == "udp", profile.mConnections[i].mUseUdp)
         }
-        profile.mConnections.forEach { it.mConnectTimeout = 6 }
-        profile.mUseCustomConfig = true
-        profile.mCustomConfigOptions = "server-poll-timeout 8\nhand-window 20\n"
+        val built = VpnController.buildProfile(servers, emptySet())
         val ctx = ApplicationProvider.getApplicationContext<Application>()
-        val generated = profile.getConfigFile(ctx, false)
+        val generated = built.getConfigFile(ctx, false)
         File("build/engine-generated.conf").writeText(generated)
         assertTrue(generated.contains("<ca>") && generated.contains("<cert>") && generated.contains("<key>"))
+        assertTrue(generated.contains("auth-user-pass\n"))
+        assertTrue(generated.contains("auth-retry nointeract"))
+        assertEquals("vpn", built.getPasswordAuth())
     }
 }
