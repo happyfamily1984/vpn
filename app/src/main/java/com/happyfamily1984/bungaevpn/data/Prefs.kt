@@ -33,4 +33,32 @@ class Prefs(context: Context) {
     var selection: String
         get() = sp.getString("selection", "auto") ?: "auto"
         set(v) = sp.edit().putString("selection", v).apply()
+
+    /** 연결에 성공한 적이 있는 서버 IP */
+    var goodIps: Set<String>
+        get() = sp.getStringSet("good_ips", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("good_ips", v).apply()
+
+    /** 최근(12시간 내) 접속을 거절한 서버 IP */
+    fun badIps(): Set<String> {
+        val now = System.currentTimeMillis()
+        return (sp.getStringSet("bad_ips", emptySet()) ?: emptySet()).mapNotNull {
+            val (ip, ts) = it.split("|").let { p -> if (p.size == 2) p[0] to (p[1].toLongOrNull() ?: 0L) else return@mapNotNull null }
+            if (now - ts < 12 * 3600_000L) ip else null
+        }.toSet()
+    }
+
+    fun markBad(ip: String) {
+        val now = System.currentTimeMillis()
+        val keep = (sp.getStringSet("bad_ips", emptySet()) ?: emptySet())
+            .filter { !it.startsWith("$ip|") && now - (it.substringAfter("|").toLongOrNull() ?: 0L) < 12 * 3600_000L }
+        sp.edit().putStringSet("bad_ips", (keep + "$ip|$now").toSet()).apply()
+        goodIps = goodIps - ip
+    }
+
+    fun markGood(ip: String) {
+        goodIps = (goodIps + ip).toList().takeLast(50).toSet()
+        val keep = (sp.getStringSet("bad_ips", emptySet()) ?: emptySet()).filter { !it.startsWith("$ip|") }
+        sp.edit().putStringSet("bad_ips", keep.toSet()).apply()
+    }
 }

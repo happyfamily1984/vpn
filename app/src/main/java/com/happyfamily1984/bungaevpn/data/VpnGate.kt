@@ -123,7 +123,10 @@ class VpnGateRepository(private val context: Context) {
                 CountryGroup(
                     code = code,
                     name = koreanName(code, list.first().countryName),
-                    servers = list.sortedByDescending { it.speedBps }.take(SERVERS_PER_COUNTRY),
+                    // 속도 상위 + VPN Gate 공식(public-vpn) 서버는 순위와 무관하게 포함
+                    servers = list.sortedByDescending { it.speedBps }.let { sorted ->
+                        (sorted.take(SERVERS_PER_COUNTRY) + sorted.filter { it.hostName.startsWith("public-vpn") }).distinct()
+                    },
                 )
             }.sortedByDescending { it.bestSpeedMbps }
             val fast = groups.filter { it.bestSpeedMbps >= MIN_COUNTRY_MBPS }

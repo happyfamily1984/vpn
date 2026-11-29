@@ -111,9 +111,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: Exception) {
                 }
             }
-            val pool = candidates().take(24)
+            val all = candidates()
+            val pool = (all.take(24) + all.filter { it.hostName.startsWith("public-vpn") || it.ip in prefs.goodIps }).distinct()
             val pinned = if (selection.startsWith("server:")) pool.firstOrNull() else null
-            val ranked = withContext(Dispatchers.IO) { ServerProbe.rank(pool, pinned) }
+            val ranked = withContext(Dispatchers.IO) { ServerProbe.rank(pool, pinned, prefs.goodIps, prefs.badIps()) }
             VpnController.log("앱: 응답 확인 ${pool.size}곳 중 ${ranked.size}곳 사용")
             // 확인하는 동안 사용자가 취소했으면 연결하지 않음
             if (VpnController.state.value is VpnState.Checking) VpnController.connect(ranked)

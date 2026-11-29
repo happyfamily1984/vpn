@@ -216,6 +216,9 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
                     ?: (current as? VpnState.Connecting)?.server
                     ?: candidates.firstOrNull() ?: return
                 log("앱: 연결됨 → ${server.hostName} (${server.ip})")
+                prefs.markGood(server.ip)
+                // 정상 연결됐으니 예전 비정상 종료 기록은 지운다
+                try { java.io.File(app.filesDir, "last_crash.txt").delete() } catch (_: Exception) {}
                 _state.value = VpnState.Connected(server, SystemClock.elapsedRealtime())
             }
             ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET,
@@ -229,7 +232,7 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
             }
             ConnectionStatus.LEVEL_AUTH_FAILED -> {
                 log("앱: 인증 실패 (${lastAttemptIp ?: "?"})")
-                lastAttemptIp?.let { failedIps += it }
+                lastAttemptIp?.let { failedIps += it; prefs.markBad(it) }
             }
             ConnectionStatus.LEVEL_NOTCONNECTED -> {
                 if (raw == "NOPROCESS") serviceMayRun = false
