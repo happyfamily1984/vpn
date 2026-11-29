@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "766462656627",
+    "project_id": "bungae-vpn",
+    "storage_bucket": "bungae-vpn.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:766462656627:android:b9963f588b8bb880966a06",
+        "android_client_info": {
+          "package_name": "com.happyfamily1984.bungaevpn"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBA_ZyFWxRT0fe9gtwbCNT0UHXnNbVYgDg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

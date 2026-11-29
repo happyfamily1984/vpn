@@ -1,0 +1,35 @@
+<title>번개 VPN 시안</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+/* 시안 갤러리: 앱 화면과 같은 남청색 바탕, 가로 스크롤 없는 그리드 */
+:root{--bg:#0E1330;--fg:#EEF1FF;--muted:#8C95C7;--bolt:#FFC83D;--line:#2B3570;color-scheme:dark;
+--sans:'IBM Plex Sans KR',system-ui,sans-serif}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);
+padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px}
+.wrap{max-width:1200px;margin:0 auto}
+h1{font-size:28px;text-wrap:balance}
+h1 b{color:var(--bolt)}
+p{color:var(--muted);line-height:1.7;max-width:65ch;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:20px;margin-top:28px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+figure img{width:100%;border-radius:18px;border:1px solid var(--line)}
+figcaption{font-size:14px;font-weight:600}
+figcaption span{display:block;font-weight:400;color:var(--muted);font-size:12.5px;margin-top:2px}
+ul{color:var(--muted);line-height:1.8;padding-left:20px;margin-top:24px;max-width:70ch}
+</style>
+<div class="wrap">
+<h1><b>번개 VPN</b> 디자인 시안</h1>
+<p>무료 공개 서버(VPN Gate)를 쓰는 VPN 앱의 대표 화면입니다. 오늘 측정한 서버 목록 기준으로 속도가 빠른 일본·대한민국·태국·미국만 보여줍니다.</p>
+<div class="grid">
+<figure><img src="01-home.png" alt="홈 화면, 연결 안 됨"><figcaption>홈<span>원터치 연결 · 자동 최속 서버</span></figcaption></figure>
+<figure><img src="02-connected.png" alt="연결됨 화면"><figcaption>연결됨<span>연결 시간 · 속도 · 핑 · IP</span></figcaption></figure>
+<figure><img src="03-servers.png" alt="위치 선택 화면"><figcaption>위치 선택<span>빠른 국가만 · 속도순/핑순</span></figcaption></figure>
+<figure><img src="04-settings.png" alt="설정 화면"><figcaption>설정<span>자동 연결 · 재연결 · 프로토콜</span></figcaption></figure>
+<figure><img src="05-exit.png" alt="종료 확인 창"><figcaption>뒤로가기 종료 확인<span>홈에서 뒤로가기 시</span></figcaption></figure>
+</div>
+<ul>
+<li>국가 목록은 고정이 아니라, 앱이 서버 목록을 받을 때마다 속도 기준을 넘는 국가만 남깁니다.</li>
+<li>연결 엔진은 OpenVPN(VPN Gate 기본 프로토콜)을 사용합니다.</li>
+</ul>
+</div>
