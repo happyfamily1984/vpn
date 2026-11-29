@@ -34,7 +34,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.happyfamily1984.bungaevpn.BungaeApp
 import com.happyfamily1984.bungaevpn.ads.Ads
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import com.happyfamily1984.bungaevpn.ads.BannerAd
 import com.happyfamily1984.bungaevpn.data.PremiumInterest
 import com.happyfamily1984.bungaevpn.ui.AppExclusionScreen
@@ -73,6 +79,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val firstLaunch = savedInstanceState == null
+        // 직전 실행이 비정상 종료됐으면 광고 없이 시작하고 원인을 보여준다
+        val crashText = if (firstLaunch) BungaeApp.recentCrash(this) else null
+        Ads.safeMode = crashText != null
         // 첫 실행 안내에 동의한 뒤에만 광고를 시작
         if (vm.prefs.consentAccepted) Ads.init(this)
 
@@ -82,6 +91,7 @@ class MainActivity : ComponentActivity() {
                 var showExit by remember { mutableStateOf(false) }
                 var showConsent by remember { mutableStateOf(!vm.prefs.consentAccepted) }
                 var showPremium by remember { mutableStateOf(false) }
+                var showCrash by remember { mutableStateOf(crashText) }
                 var premiumSignedUp by remember { mutableStateOf(PremiumInterest.isSignedUp(this@MainActivity)) }
                 val state by vm.vpnState.collectAsState()
                 val traffic by vm.traffic.collectAsState()
@@ -133,6 +143,40 @@ class MainActivity : ComponentActivity() {
                   }
                     // 하단 배너: 홈과 위치 선택 화면에만 (설정·약관 화면에는 없음)
                     if (stack.last() == Screen.Home || stack.last() == Screen.Servers) BannerAd()
+                }
+
+                showCrash?.let { text ->
+                    AlertDialog(
+                        onDismissRequest = {},
+                        containerColor = C.CardHi,
+                        title = { Text("앱이 비정상 종료되었습니다", color = C.Fg, fontWeight = FontWeight.Bold) },
+                        text = {
+                            androidx.compose.foundation.layout.Column {
+                                Text("이번에는 광고 없이 실행합니다. 아래 기록을 복사해 개발자에게 보내 주세요.",
+                                    color = C.Muted, fontSize = 13.sp)
+                                Text(
+                                    text.take(2500), color = C.Muted, fontSize = 10.sp, lineHeight = 13.sp,
+                                    modifier = Modifier.padding(top = 8.dp).heightIn(max = 260.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton({
+                                runCatching {
+                                    getSystemService(android.content.ClipboardManager::class.java)
+                                        .setPrimaryClip(android.content.ClipData.newPlainText("오류 기록", text))
+                                }
+                                java.io.File(filesDir, BungaeApp.CRASH_FILE).delete()
+                                showCrash = null
+                            }) { Text("복사하고 닫기", color = C.Cyan, fontSize = 16.sp) }
+                        },
+                        dismissButton = {
+                            TextButton({ java.io.File(filesDir, BungaeApp.CRASH_FILE).delete(); showCrash = null }) {
+                                Text("닫기", color = C.Muted, fontSize = 16.sp)
+                            }
+                        },
+                    )
                 }
 
                 if (showPremium) {

@@ -40,5 +40,16 @@ class BungaeApp : ICSOpenVPNApplication() {
 
     companion object {
         const val CRASH_FILE = "last_crash.txt"
+
+        /**
+         * 이번 버전에서 최근 10분 안에 비정상 종료가 있었으면 그 기록을 돌려준다.
+         * (있으면 이번 실행은 광고 없이 안전 모드로 시작하고 기록을 보여준다)
+         */
+        fun recentCrash(context: android.content.Context): String? {
+            val f = File(context.filesDir, CRASH_FILE)
+            if (!f.exists() || System.currentTimeMillis() - f.lastModified() > 10 * 60_000L) return null
+            val text = f.readText()
+            return if (text.contains("버전=${BuildConfig.VERSION_NAME} ")) text else null
+        }
     }
 }

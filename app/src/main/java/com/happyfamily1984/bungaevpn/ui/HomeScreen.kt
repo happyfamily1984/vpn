@@ -66,7 +66,7 @@ fun HomeScreen(
 
             // 상태
             when (state) {
-                is VpnState.Connected -> Pill("보호 중", C.Green)
+                is VpnState.Connected -> if (state.reconnecting) Pill("재연결 중", C.Cyan) else Pill("보호 중", C.Green)
                 is VpnState.Checking -> Pill("서버 확인 중", C.Cyan)
                 is VpnState.Connecting -> Pill("연결 중", C.Cyan)
                 is VpnState.Failed -> Pill("연결 실패", C.Red)

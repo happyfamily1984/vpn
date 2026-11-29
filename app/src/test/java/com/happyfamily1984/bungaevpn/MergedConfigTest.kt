@@ -39,6 +39,7 @@ class MergedConfigTest {
         assertTrue(generated.contains("<ca>") && generated.contains("<cert>") && generated.contains("<key>"))
         assertTrue(generated.contains("auth-user-pass\n"))
         assertTrue(!generated.contains("auth-retry"))
+        assertTrue(generated.contains("pull-filter ignore \"ping-restart\"") && generated.contains("ping-restart 60"))
         val certOnly = VpnController.buildProfile(servers, emptySet(), withCredentials = false).getConfigFile(ctx, false)
         assertTrue(!certOnly.contains("auth-user-pass"))
         assertEquals("vpn", built.getPasswordAuth())

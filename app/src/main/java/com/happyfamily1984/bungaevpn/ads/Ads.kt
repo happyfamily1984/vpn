@@ -40,7 +40,19 @@ object Ads {
     private val started = AtomicBoolean(false)
     private var consentInfo: ConsentInformation? = null
 
+    /** 직전 실행이 비정상 종료됐으면 이번 실행은 광고를 끈다 */
+    var safeMode = false
+
     fun init(activity: Activity) {
+        if (safeMode) return
+        try {
+            initInternal(activity)
+        } catch (e: Throwable) {
+            android.util.Log.e("BungaeAds", "광고 초기화 실패", e)
+        }
+    }
+
+    private fun initInternal(activity: Activity) {
         val info = UserMessagingPlatform.getConsentInformation(activity)
         consentInfo = info
         info.requestConsentInfoUpdate(
@@ -59,7 +71,15 @@ object Ads {
     private fun startSdk(activity: Activity) {
         if (consentInfo?.canRequestAds() != true) return
         if (!started.compareAndSet(false, true)) return
-        MobileAds.initialize(activity.applicationContext) { activity.runOnUiThread { ready = true } }
+        val app = activity.applicationContext
+        // 구글 권장: 초기화는 백그라운드 스레드에서
+        Thread {
+            try {
+                MobileAds.initialize(app) { android.os.Handler(android.os.Looper.getMainLooper()).post { ready = true } }
+            } catch (e: Throwable) {
+                android.util.Log.e("BungaeAds", "광고 SDK 시작 실패", e)
+            }
+        }.start()
     }
 
     /** 설정 화면 "광고 개인정보 설정" 노출 여부 */
@@ -74,14 +94,14 @@ object Ads {
 /** 화면 폭에 맞춘 하단 적응형 배너. 광고를 못 받으면 자리를 차지하지 않는다. */
 @Composable
 fun BannerAd(modifier: Modifier = Modifier) {
-    if (!Ads.ready) return
+    if (!Ads.ready || Ads.safeMode) return
     val context = LocalContext.current
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val widthDp = maxWidth.value.toInt().coerceAtLeast(320)
         val size = remember(widthDp) { AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp) }
         var loaded by remember { mutableStateOf(false) }
         val adView = remember(widthDp) {
-            AdView(context).apply {
+            runCatching { AdView(context) }.getOrNull()?.apply {
                 setAdSize(size)
                 adUnitId = BuildConfig.ADMOB_BANNER_ID
                 adListener = object : AdListener() {
@@ -91,7 +111,8 @@ fun BannerAd(modifier: Modifier = Modifier) {
                 loadAd(AdRequest.Builder().build())
             }
         }
-        DisposableEffect(adView) { onDispose { adView.destroy() } }
+        if (adView == null) return@BoxWithConstraints
+        DisposableEffect(adView) { onDispose { runCatching { adView.destroy() } } }
         Box(
             Modifier.fillMaxWidth().height(if (loaded) size.height.dp else 0.dp),
             contentAlignment = Alignment.Center,

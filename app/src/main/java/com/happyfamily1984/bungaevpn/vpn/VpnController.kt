@@ -31,7 +31,8 @@ sealed interface VpnState {
     /** 휴대폰에서 서버 응답 여부를 확인하는 단계 */
     data class Checking(val countryCode: String?) : VpnState
     data class Connecting(val server: VpnServer, val total: Int) : VpnState
-    data class Connected(val server: VpnServer, val sinceElapsed: Long) : VpnState
+    /** reconnecting: 연결 유지 중 잠깐 끊겨 같은 서버에 다시 붙는 중 */
+    data class Connected(val server: VpnServer, val sinceElapsed: Long, val reconnecting: Boolean = false) : VpnState
     data class Failed(val message: String) : VpnState
 }
 
@@ -84,6 +85,15 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
     private val logLines = ArrayDeque<String>()
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
+    /** 연결 유지 중 재접속이 60초 넘게 안 되면 서버를 바꿔 새로 연결 */
+    private val reconnectWatchdog = Runnable {
+        val cur = _state.value
+        if (cur is VpnState.Connected && cur.reconnecting && !userStopped) {
+            log("앱: 재접속이 오래 걸려 서버를 바꿔 다시 연결")
+            reconnectAfterDrop(cur.server)
+        }
+    }
+
     private val timeout = Runnable {
         if (_state.value is VpnState.Connecting) {
             log("앱: 전체 시간 초과, 연결 중단")
@@ -135,6 +145,7 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
     fun disconnect() {
         userStopped = true
         restartPending = false
+        main.removeCallbacks(reconnectWatchdog)
         main.removeCallbacks(timeout)
         stopService()
         _state.value = VpnState.Disconnected
@@ -177,7 +188,9 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
         // (auth-retry 를 쓰면 같은 서버만 10초 간격으로 되풀이한다)
         profile.mUseCustomConfig = true
         // 응답 없는 서버는 빨리 포기하고 다음 remote 로
-        profile.mCustomConfigOptions = "server-poll-timeout 8\nhand-window 20\ndata-ciphers-fallback AES-128-CBC\n"
+        profile.mCustomConfigOptions = "server-poll-timeout 8\nhand-window 20\ndata-ciphers-fallback AES-128-CBC\n" +
+            // 서버가 보내는 ping-restart 10 은 LTE 에서 잠깐만 끊겨도 세션을 끊으므로 무시하고 60초로 둔다
+            "pull-filter ignore \"ping-restart\"\nping 10\nping-restart 60\n"
         return profile
     }
 
@@ -209,7 +222,14 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
         when (level) {
             ConnectionStatus.LEVEL_CONNECTED -> {
                 main.removeCallbacks(timeout)
-                if (current is VpnState.Connected) return
+                main.removeCallbacks(reconnectWatchdog)
+                if (current is VpnState.Connected) {
+                    if (current.reconnecting) {
+                        log("앱: 재접속 완료")
+                        _state.value = current.copy(reconnecting = false)
+                    }
+                    return
+                }
                 if (userStopped) return
                 // CONNECTED 메시지에 실제 접속한 서버 IP 가 들어 있다
                 val server = candidates.firstOrNull { msg?.contains(it.ip) == true }
@@ -222,7 +242,15 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
                 _state.value = VpnState.Connected(server, SystemClock.elapsedRealtime())
             }
             ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET,
-            ConnectionStatus.LEVEL_CONNECTING_SERVER_REPLIED -> {
+            ConnectionStatus.LEVEL_CONNECTING_SERVER_REPLIED,
+            ConnectionStatus.LEVEL_NONETWORK -> {
+                // 연결된 상태에서 엔진이 다시 접속 중이면 화면에 '재연결 중' 표시
+                if (current is VpnState.Connected && !current.reconnecting && !userStopped) {
+                    log("앱: 연결 잠시 끊김 ($raw), 재접속 중")
+                    _state.value = current.copy(reconnecting = true)
+                    main.removeCallbacks(reconnectWatchdog)
+                    main.postDelayed(reconnectWatchdog, 60_000L)
+                }
                 // 지금 시도 중인 서버를 화면에 표시
                 if (current is VpnState.Connecting) {
                     candidates.firstOrNull { msg?.contains(it.ip) == true }?.let {
@@ -245,12 +273,12 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
                 if (raw == "NOPROCESS" || restartPending || lastAttemptIp == null) return
                 when (current) {
                     is VpnState.Connected -> {
-                        if (prefs.reconnect && candidates.size > 1) {
-                            log("앱: 연결 끊김, 다른 서버로 재연결")
-                            connect(candidates.filter { it != current.server })
+                        log("앱: 연결이 끊어짐 (상태=$raw, $msg)")
+                        if (prefs.reconnect) {
+                            reconnectAfterDrop(current.server)
                         } else {
                             userStopped = true
-                            _state.value = VpnState.Disconnected
+                            _state.value = VpnState.Failed("VPN 연결이 끊어졌습니다. 다시 연결해 주세요.")
                         }
                     }
                     is VpnState.Connecting -> {
@@ -277,6 +305,16 @@ object VpnController : VpnStatus.StateListener, VpnStatus.ByteCountListener, Vpn
             }
             else -> {}
         }
+    }
+
+    /** 끊긴 서버를 먼저 다시 시도하고, 안 되면 처음 후보 목록의 다른 서버로 */
+    private fun reconnectAfterDrop(server: VpnServer) {
+        main.removeCallbacks(reconnectWatchdog)
+        failedIps.clear()
+        val pool = (listOf(server) + allCandidates.filter { it.ip != server.ip })
+            .ifEmpty { listOf(server) }
+        log("앱: 자동 재연결 (${pool.size}곳)")
+        connect(pool)
     }
 
     override fun setConnectedVPN(uuid: String?) {}
