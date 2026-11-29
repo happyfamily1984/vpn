@@ -10,8 +10,14 @@ import java.util.Date
 import java.util.Locale
 
 class BungaeApp : ICSOpenVPNApplication() {
-    override fun onCreate() {
+    // 자동 시작 구성요소(ContentProvider)는 onCreate 보다 먼저 실행되므로
+    // 그 단계의 종료 원인도 남기려면 여기서 기록기를 설치해야 한다
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
         installCrashRecorder()
+    }
+
+    override fun onCreate() {
         super.onCreate()
         // :openvpn 프로세스에서는 UI 컨트롤러가 필요 없다
         if (!isServiceProcess()) VpnController.init(this)
