@@ -32,7 +32,7 @@ SHOTS = [
     ("빠른 국가만 모았어요", "속도순 · 핑순 정렬, 서버 직접 선택"),
     ("응답하는 서버를 자동으로", "연결 전에 휴대폰에서 서버 응답을 확인해요"),
     ("필요한 설정만 간단하게", "자동 연결 · 끊김 시 재연결 · 앱별 제외"),
-    ("회원가입 없이 무료", "이름·연락처 같은 개인정보를 수집하지 않아요"),
+    ("회원가입 없이 바로 사용", "이름·연락처 같은 개인정보를 수집하지 않아요"),
 ]
 for i, (title, sub) in enumerate(SHOTS, 1):
     bg = gradient(1080, 1920, (24, 22, 92), (8, 9, 36))
@@ -67,7 +67,7 @@ fg = fg.convert("RGBA"); fg.paste(icon, (90, 100), m)
 d = ImageDraw.Draw(fg)
 d.text((440, 130), "번개 VPN", font=ImageFont.truetype(B, 96), fill=(242, 243, 255))
 d.text((444, 270), "빠른 국가만 골라 원터치로 연결", font=ImageFont.truetype(M, 38), fill=(176, 184, 235))
-d.text((444, 325), "회원가입 없는 무료 VPN", font=ImageFont.truetype(M, 38), fill=(255, 200, 61))
+d.text((444, 325), "회원가입 없이 바로 연결", font=ImageFont.truetype(M, 38), fill=(255, 200, 61))
 fg.convert("RGB").save(os.path.join(out, "feature-1024x500.png"))
 
 # 아이콘 512x512 (스토어가 모서리를 둥글게 처리하므로 꽉 채운 정사각형)
